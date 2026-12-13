@@ -1,0 +1,169 @@
+---
+title: "final_project.Rmd"
+---
+
+### Set up
+
+Load necessary packages:
+```{r}
+#load the tidyverse
+library(tidyverse)
+```
+
+Load data:
+```{r violations}
+#load parking violations data from OpenDataPhilly, specifically parking violations that occurred near the zip code 19148. This is the zip code in South Philly that contains the South Philadelphia stadium and arena. This data is from 01-01-2012 to 12-31-2017. 
+parking_violations <- read_csv("https://raw.githubusercontent.com/dwillis/jour405/refs/heads/main/data/parking_19148.csv")
+#load South Philadelphia Stadium District's event calender data provided to me by Derek Willis. The data is from 01-01-2012 to 12-30-2017. 
+stadium_events <- read_csv("https://raw.githubusercontent.com/dwillis/jour405/refs/heads/main/data/scssd_events2012.csv")
+```
+
+The first data source I am loading is from from OpenDataPhilly, specifically parking violations that occurred near the zip code 19148. This zip code in South Philly that contains the South Philadelphia stadium and arena. This data is from 01-01-2012 to 12-31-2017. The second data source I am loading is from South Philadelphia Stadium District's event calender. The data is from 01-01-2012 to 12-30-2017. My hypothesis from this data is that the number of parking tickets increases when stadium events occur at Philadelphia Stadium District, compared to the specific week or weekend when the event is not occurring.
+
+
+
+
+Count data and merge datasets together to compare ticket counts on event and non-event days
+```{r}
+#count the total number of parking tickets issued on each date
+daily_ticket_count <- parking_violations |> group_by(issue_datetime = as.Date(issue_datetime)) |> count(name = "tickets")
+#counts how many times the total number of stadium events occurred on each date
+daily_event_count <- stadium_events |> count(date, event, name = "event_count")
+#merge daily ticket counts with daily event counts by date
+ticket_event_count_combined <- daily_ticket_count |> left_join(daily_event_count, by = c("issue_datetime" = "date"))
+
+#compare daily ticket counts between event and non-event days
+event_vs_nonevent <- ticket_event_count_combined |>
+  ungroup() |>
+  mutate(event_day = !is.na(event)) |>
+  distinct(issue_datetime, tickets, event_day)
+
+#compare mean, standard deviation, and median of parking ticket count on stadium event and non-event days
+event_vs_nonevent |>
+  group_by(event_day) |>
+  summarize(days = n(),
+            mean_tickets = mean(tickets),
+            sd_tickets = sd(tickets),
+            median_tickets = median(tickets))
+```
+
+In this code block, I am counting the total number of parking tickets issued on each date from 01-01-2012 to 12-31-2017 and the number of stadium events that occurred on each date from 01-01-2012 to 12-30-2017. I am then combining my ticket and daily event count data by matching their dates to see which had stadium events. To do this, I am creating a new variable called event_day using the !is.na() function. The event_day variable identifies whether a date had an event or did not have an event. Lastly, I am comparing the event and non-event days by grouping the data and calculating the mean number of tickets, standard deviation, and median number of tickets for each group. The results showed that the number of parking tickets issued on event and non-event days were close in all three categories. There were 619 non-event days. Non-event days had a mean ticket count of 102.64, a standard deviation of 49.19, and a median ticket count of 109. There were 1,563 event days. Event days had a mean ticket count of 102.81, a standard deviation of 52.38, and a median ticket count of 107.
+
+
+
+Visualize the distribution of daily ticket counts on event and non-event days  
+```{r}
+#plot two stacked histograms comparing daily ticket distributions (event vs. non-event days)
+ggplot(event_vs_nonevent, aes(x = tickets)) +
+  geom_histogram(binwidth = 20, color = "white") +
+  facet_wrap(~ event_day, ncol = 1, scales = "free_y",
+             labeller = labeller(event_day = c(`FALSE` = "No stadium event",
+                                               `TRUE` = "Stadium event"))) +
+  labs(title = "Distribution of Daily Parking Tickets",
+       x = "Number of parking tickets", y = "Number of days")
+```
+
+In this code block, I am creating a data visualization to show the distribution and frequency of parking tickets on event and non-event days using a two stacked histogram. The histogram result shows that both groups have similar distributions that skew right. Both histogram show the greatest number of parking tickets around the 100 to 150 range. This supports the earlier data, which showed that event and non-event days had similar ticket count means, standard deviations, and medians. This indicates that stadium events do not significantly increase the amount of parking tickets near the South Philadelphia stadium and arena. Still, further analysis may reveal patterns or trends not visible in the histogram regarding the number of parking tickets. 
+
+
+
+Use t-test to see the difference in ticketing between the two kinds of days
+```{r}
+#run two-sample t-test comparing average daily tickets on event vs. non-event days
+t_test_events <- t.test(tickets ~ event_day, data = event_vs_nonevent)
+t_test_events
+
+#count event vs. non-event days by day of week
+event_vs_nonevent <- event_vs_nonevent |>  mutate(weekday = wday(issue_datetime, label = TRUE))
+event_vs_nonevent |> count(weekday, event_day)
+```
+
+In this code block, I am conducting a two-sample t-test to see if there is a statistically significant difference in the average number of tickets issued on event compared to non-event days. The results of this t-test showed a p-value of 0.94, which indicates that result was not statistically significant. This means that the there is no statistically significant difference in the average number of tickets issued on event compared to non-event days. This means that there was not enough evidence to indicate that days with stadium event are associated with a higher number parking tickets in South Philly. Additionally, I counted the number of event and non-event days for each day of the week. I did this to see whether a specific weekday saw more parking tickets than others. The results showed that stadium events occurred more frequently on every day of the week than non-events. Friday and Saturday saw the greatest difference in event and non-event days. This did not surprise me because many events, such as sports or concerts, occur during the weekend. While the t-test above did not indicate that days with stadium event are associated with a higher number parking tickets in South Philly, further analysis on whether the day of the week increases the number of parking tickets could be useful.
+
+
+
+Use t-test to see the difference in ticketing on a specific day of the week between the two kinds of days
+```{r}
+#two-sample t-test on Sundays only for event vs. non-event days
+sunday_data <- event_vs_nonevent |> filter(weekday == "Sun") 
+t.test(tickets ~ event_day, data = sunday_data)
+
+#two-sample t-test on Saturdays only for event vs. non-event days
+saturday_data <- event_vs_nonevent |> filter(weekday == "Sat") 
+t.test(tickets ~ event_day, data = saturday_data)
+
+#two-sample t-test on Fridays only for event vs. non-event days
+friday_data <- event_vs_nonevent |> filter(weekday == "Fri") 
+t.test(tickets ~ event_day, data = friday_data)
+
+```
+
+Here, I am conducting a two sample t-test for Sundays, Saturdays, and Fridays to see whether the number of parking tickets and stadium events are influenced by the weekend. The results show that Sunday's p-value was 0.0008319, Saturday's p-value was 0.71, and Friday's p-value was 0.9005. This indicates that Sunday is the only result that showed a statistically significant difference for the average number of parking tickets between event and non event days. Saturday and Sunday do not show statistically significant results. This suggests that the stadium events and parking tickets may depend on the day of the week. However, it is still unclear if stadium events specifically caused this increase on Sunday's.
+
+
+A two-sample t-test conducted to evaluate the difference in averages between the two kinds of days
+```{r}
+#run two-sample t-test comparing average daily tickets across day types 
+t.test(tickets ~ event_day, data = event_vs_nonevent)
+```
+
+Based on the result of running a two-sample t-test comparing average daily tickets across day types, it indicates that there is not a statistically significant difference in the average number of parking tickets on stadium event and non-event days. The p-value was 0.9443, which is above an alpha value of 0.05. Still, this does not eliminate a potential relationship between the number of parking tickets and a specific day of the week. 
+
+
+
+Descriptive statistics to compare whether events occur more frequently on weekends or weekdays 
+```{r}
+#group dates into weekdays vs. weekends to compare event frequency
+event_vs_nonevent <- event_vs_nonevent |>
+  mutate(weekday = wday(issue_datetime, label = TRUE),
+         day_type = if_else(weekday %in% c("Sat", "Sun"), "Weekend", "Weekday"),
+         year = year(issue_datetime))
+
+event_vs_nonevent |> count(day_type, event_day)
+
+#compare mean, standard deviation, and median of parking ticket count on weekdays vs weekends
+event_vs_nonevent |>
+  group_by(day_type, event_day) |>
+  summarize(days = n(),
+            mean_tickets = mean(tickets),
+            sd_tickets = sd(tickets),
+            median_tickets = median(tickets))
+```
+
+In this code block, I grouped the event and non-event days by weekends and weekdays and compared their ticket count means, standard deviation, and median. The results showed that weekdays had 1,029 stadium events and 533 non-stadium events. Weekends had 534 stadium events and 86 non-stadium events. On weekdays, the dates with stadium events had an average of about 123 parking tickets. On weekends, the dates with stadium events had an average of about 65 parking tickets. There is a larger difference in parking tickets on the weekends than the weekdays. However, there are significantly less event days on weekends, which is a large imbalance.
+
+
+
+Welch's two-sample t-tests to compare average ticket amount between the two kinds of days
+```{r}
+#two-sample t-test on weekends only for event vs. non-event days
+weekend_data <- event_vs_nonevent |> filter(day_type == "Weekend")
+t.test(tickets ~ event_day, data = weekend_data)
+#two-sample t-test on weekdays only for event vs. non-event days
+weekday_data <- event_vs_nonevent |> filter(day_type == "Weekday")
+t.test(tickets ~ event_day, data = weekday_data)
+
+```
+
+What the Welch's two-sample t-tests comparing average ticket amount between the two kinds of days shows me is that the average parking ticket count on stadium event days is higher on both weekdays and weekends, and is statistically significant for both. For the weekend t-test, there are about 28 tickets per day when there are no stadium events and about 65 tickets per day when there are stadium events. There are about 37 more tickets on the weekends on dates that have stadium events. The p-value is below 0.05, meaning the difference is statistically significant. For the weekday t-test, there are about 115 tickets per day when there are no stadium events and about 123 tickets per day when there are stadium events. There are about 8 more tickets on the weekdays on dates that have stadium events. The p-value is below 0.05, meaning the difference is statistically significant. The weekend result shows a much larger difference in the average number of tickets on stadium event and non-event days. This may indicate a stronger relationship between higher ticket count and stadium events. Still, weekends have a lower overall ticket count than weekdays, but this does not mean that the events caused this. 
+
+
+Multiple regression to see if there is a relationship between stadium event days, weekend and weekdays, and the daily number of tickets
+```{r}
+#multiple regression with tickets by event status, day type, and their interaction
+parking_model <- lm(tickets ~ event_day * day_type, data = event_vs_nonevent)
+summary(parking_model)
+
+```
+
+This multiple linear regression looks at the relationship between stadium event days, weekend and weekdays, and the daily number of tickets. This type of regression shows the interaction between event days and the day type. The event_dayTRUE:day_typeWeekend interaction shows that the difference between event and non-event days is about 29 tickets greater on weekends than on weekdays. The p-value for the interaction is smaller than 0.05, showing that there is statistical evidence that the relationship between stadium event and daily number of tickets differs on weekends and weekdays. The R-squared value of 0.299 shows that there is about 29.9% variation in the daily number of parking tickets. The adjusted R-squared value of 0.2981 shows that after taking into account the predictors, it explains about 29.8%. Therefore, this regressions suggests that there is a relationship between stadium event days and if it is a weekend or weekday.
+
+
+# Story Pitch
+
+The main findings from my project were that near South Philadelphia Stadium, about 37 more tickets were issued on weekends and 8 more tickets were issued on weekdays compared to days without stadium events. The weekend averaged 65 daily tickets on event days and 28 on non-event days. Weekdays averaged 123 daily tickets on event days and 115 on non-event days. The regression model found a statistically significant interaction between event status and day type, demonstrating that the relationship between ticket count and whether it was a weekday or weekend would vary. Thus, using my analysis, I would pitch a story about how major events around South Philadelphia, such as sporting events or concerts, may be associated with changes in parking violations and enforcement around area code 19148. The story would focus on whether local South Philadelphia parking enforcement changes its procedures when they know that a stadium event is occurring. For example, do they change the number of enforcement officers? 
+
+To report this story, I would like to talk to South Philadelphia parking authorities, residents, city officials, and/or stadium workers. I would ask the South Philadelphia parking authorities if they change any practices or procedures when they know a stadium event is occurring. If they do, I would ask if this changes for every stadium event or for larger events only, such as sporting events. I would like to know whether more officers are present during stadium events and whether they have any additional documents that track parking violations during these events. I would also want to talk to local South Philadelphia residents about whether they notice any changes in parking violations during stadium event days and if this impacts whether they drive around their neighborhood. I would like to know whether they find it difficult to find parking when there are stadium event days. Additionally, I would ask whether they notice any specific streets that have high ticket counts. If I were to speak to a city official, I would want to know what methods the city uses to track these kinds of violations during stadium events. I would like to know if the city has found that residents have raised concerns about parking violations during these events. I would also want to speak to stadium workers and ask whether the stadium has any transportation arrangements for attendees when they know that an event is occurring. 
+
+Although some of the data suggests that there are higher daily ticket counts on stadium event days, there are several potential problems that I could run into when reporting this story. The biggest problem is that the analysis does not account for other factors that may influence higher ticket counts. Therefore, it is hard to tell for certain if stadium events directly cause an increase in parking violations. Other factors, such as seasonal patterns and changes in parking authority staffing, could also be reasons why there are higher ticket counts. Additionally, this data only looks at zip code 19148. Although South Philadelphia Stadium is in this zip code, the data does not indicate whether these tickets were near a specific residential area or the stadium. 
+
